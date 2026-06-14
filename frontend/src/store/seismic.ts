@@ -1,11 +1,12 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
-import type { WaveformData, PhasePick, Station, SeismicEvent } from '../types'
+import type { WaveformData, PhasePick, Station, SeismicEvent, EventReplayData } from '../types'
 
 export const useSeismicStore = defineStore('seismic', () => {
   const waveform = ref<WaveformData | null>(null)
   const picks = ref<PhasePick[]>([])
   const selectedStation = ref<Station | null>(null)
+  const selectedEvent = ref<SeismicEvent | null>(null)
   const staWindow = ref(1.0)
   const ltaWindow = ref(10.0)
   const threshold = ref(3.5)
@@ -23,42 +24,57 @@ export const useSeismicStore = defineStore('seismic', () => {
     { id: 'STA04', name: 'HIA', latitude: 49.3, longitude: 119.7, elevation: 610 },
   ])
 
-  function generateMockWaveform(): WaveformData {
-    const sr = 100  // sampling rate Hz
-    const duration = 60  // seconds
+  function seededRandom(seed: number): () => number {
+    let s = seed
+    return () => {
+      s = (s * 9301 + 49297) % 233280
+      return s / 233280
+    }
+  }
+
+  function generateMockWaveform(magnitude = 4.0, depth = 10.0, eventId = '0'): WaveformData {
+    const sr = 100
+    const duration = 60
     const n = sr * duration
     const time = Array.from({ length: n }, (_, i) => i / sr)
     const bhz: number[] = [], bhn: number[] = [], bhe: number[] = []
+    const rand = seededRandom(parseInt(eventId) || 0)
+
+    const ampScale = Math.pow(10, magnitude * 0.3 - 1.5)
+    const depthFactor = Math.exp(-depth / 50.0)
+
+    const pArrival = 8.0 + 2.0 * rand()
+    const pFreq = 6.0 + 4.0 * rand()
+    const sArrival = pArrival + 10.0 + 4.0 * rand()
+    const sFreq = 2.0 + 3.0 * rand()
+    const surfArrival = sArrival + 10.0 + 5.0 * rand()
+    const surfFreq = 1.0 + 1.5 * rand()
 
     for (let i = 0; i < n; i++) {
       const t = time[i]
-      // Background noise
-      let vz = (Math.random() - 0.5) * 0.02
-      let ns = (Math.random() - 0.5) * 0.02
-      let ew = (Math.random() - 0.5) * 0.02
+      let vz = (rand() - 0.5) * 0.02
+      let ns = (rand() - 0.5) * 0.02
+      let ew = (rand() - 0.5) * 0.02
 
-      // P-wave arrival at t=10s
-      if (t > 10 && t < 18) {
-        const amp = 0.8 * Math.exp(-(t - 12) * (t - 12) / 8)
-        vz += amp * Math.sin(2 * Math.PI * 8 * t)
-        ns += amp * 0.3 * Math.sin(2 * Math.PI * 8 * t + 0.5)
-        ew += amp * 0.3 * Math.sin(2 * Math.PI * 8 * t + 1.0)
+      if (t > pArrival && t < pArrival + 10) {
+        const amp = ampScale * depthFactor * 0.8 * Math.exp(-(t - pArrival - 2) * (t - pArrival - 2) / 8)
+        vz += amp * Math.sin(2 * Math.PI * pFreq * t)
+        ns += amp * 0.3 * Math.sin(2 * Math.PI * pFreq * t + 0.5)
+        ew += amp * 0.3 * Math.sin(2 * Math.PI * pFreq * t + 1.0)
       }
 
-      // S-wave arrival at t=22s
-      if (t > 22 && t < 40) {
-        const amp = 1.5 * Math.exp(-(t - 28) * (t - 28) / 30)
-        vz += amp * 0.4 * Math.sin(2 * Math.PI * 4 * t)
-        ns += amp * Math.sin(2 * Math.PI * 4 * t + 0.3)
-        ew += amp * Math.sin(2 * Math.PI * 4 * t + 0.8)
+      if (t > sArrival && t < sArrival + 20) {
+        const amp = ampScale * depthFactor * 1.5 * Math.exp(-(t - sArrival - 6) * (t - sArrival - 6) / 30)
+        vz += amp * 0.4 * Math.sin(2 * Math.PI * sFreq * t)
+        ns += amp * Math.sin(2 * Math.PI * sFreq * t + 0.3)
+        ew += amp * Math.sin(2 * Math.PI * sFreq * t + 0.8)
       }
 
-      // Surface waves at t=35s
-      if (t > 35 && t < 55) {
-        const amp = 2.0 * Math.exp(-(t - 42) * (t - 42) / 50)
-        vz += amp * Math.sin(2 * Math.PI * 1.5 * t)
-        ns += amp * Math.sin(2 * Math.PI * 1.5 * t + 0.4)
-        ew += amp * Math.sin(2 * Math.PI * 1.5 * t + 0.9)
+      if (t > surfArrival && t < surfArrival + 24) {
+        const amp = ampScale * depthFactor * 2.0 * Math.exp(-(t - surfArrival - 7) * (t - surfArrival - 7) / 50)
+        vz += amp * Math.sin(2 * Math.PI * surfFreq * t)
+        ns += amp * Math.sin(2 * Math.PI * surfFreq * t + 0.4)
+        ew += amp * Math.sin(2 * Math.PI * surfFreq * t + 0.9)
       }
 
       bhz.push(vz)
@@ -70,11 +86,19 @@ export const useSeismicStore = defineStore('seismic', () => {
   }
 
   function loadMockData() {
+    selectedEvent.value = null
     waveform.value = generateMockWaveform()
     picks.value = [
       { id: 'p1', type: 'P', time: 10.2, confidence: 0.92, method: 'STA/LTA' },
       { id: 'p2', type: 'S', time: 22.5, confidence: 0.88, method: 'STA/LTA' },
     ]
+    stations.value = [
+      { id: 'STA01', name: 'BJI', latitude: 39.9, longitude: 116.4, elevation: 45 },
+      { id: 'STA02', name: 'SSE', latitude: 31.2, longitude: 121.5, elevation: 10 },
+      { id: 'STA03', name: 'KMI', latitude: 25.0, longitude: 102.7, elevation: 1890 },
+      { id: 'STA04', name: 'HIA', latitude: 49.3, longitude: 119.7, elevation: 610 },
+    ]
+    selectedStation.value = null
   }
 
   function staLtaPicking(): PhasePick[] {
@@ -115,6 +139,7 @@ export const useSeismicStore = defineStore('seismic', () => {
 
   async function uploadAndAnalyze(file: File) {
     isLoading.value = true
+    selectedEvent.value = null
     try {
       const formData = new FormData()
       formData.append('file', file)
@@ -131,9 +156,52 @@ export const useSeismicStore = defineStore('seismic', () => {
     }
   }
 
+  function applyEventReplay(data: EventReplayData) {
+    selectedEvent.value = data.event
+    waveform.value = data.waveform
+    picks.value = data.picks
+    if (data.stations && data.stations.length > 0) {
+      stations.value = data.stations
+    }
+    selectedStation.value = data.stations && data.stations.length > 0 ? data.stations[0] : null
+  }
+
+  async function loadEventById(eventId: string) {
+    const event = events.value.find(e => e.id === eventId)
+    if (!event) return
+
+    isLoading.value = true
+    try {
+      const resp = await fetch(`/api/waveform/events/${eventId}`)
+      if (resp.ok) {
+        const data: EventReplayData = await resp.json()
+        applyEventReplay(data)
+      } else {
+        throw new Error('Failed to fetch event replay data')
+      }
+    } catch {
+      const rand = seededRandom(parseInt(eventId) || 0)
+      const pArrival = 8.0 + 2.0 * rand()
+      const sArrival = pArrival + 10.0 + 4.0 * rand()
+      const fallbackData: EventReplayData = {
+        event,
+        waveform: generateMockWaveform(event.magnitude, event.depth, event.id),
+        stations: stations.value.slice(0, 2),
+        picks: [
+          { id: `p_${eventId}_p`, type: 'P', time: pArrival, confidence: 0.9, method: 'STA/LTA' },
+          { id: `p_${eventId}_s`, type: 'S', time: sArrival, confidence: 0.85, method: 'STA/LTA' },
+        ]
+      }
+      applyEventReplay(fallbackData)
+    } finally {
+      isLoading.value = false
+    }
+  }
+
   return {
-    waveform, picks, selectedStation, staWindow, ltaWindow, threshold,
+    waveform, picks, selectedStation, selectedEvent, staWindow, ltaWindow, threshold,
     isLoading, events, stations,
-    loadMockData, staLtaPicking, uploadAndAnalyze, generateMockWaveform
+    loadMockData, staLtaPicking, uploadAndAnalyze, generateMockWaveform,
+    loadEventById
   }
 })

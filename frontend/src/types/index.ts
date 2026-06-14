@@ -1,8 +1,8 @@
 export interface WaveformData {
   time: number[]
-  bhz: number[]  // vertical component
-  bhn: number[]  // north component
-  bhe: number[]  // east component
+  bhz: number[]
+  bhn: number[]
+  bhe: number[]
   samplingRate: number
 }
 
@@ -28,4 +28,11 @@ export interface SeismicEvent {
   depth: number
   originTime: string
   location: string
+}
+
+export interface EventReplayData {
+  event: SeismicEvent
+  waveform: WaveformData
+  stations: Station[]
+  picks: PhasePick[]
 }

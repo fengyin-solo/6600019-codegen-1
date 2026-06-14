@@ -14,6 +14,21 @@
         加载模拟数据
       </button>
 
+      <!-- Events -->
+      <div class="bg-gray-800 rounded-xl p-3">
+        <h3 class="text-cyan-300 font-bold text-sm mb-2">地震事件目录</h3>
+        <div v-for="e in store.events" :key="e.id"
+          @click="onSelectEvent(e.id)"
+          class="bg-gray-700 rounded p-2 mb-1 text-xs cursor-pointer hover:bg-gray-600 transition-colors"
+          :class="store.selectedEvent?.id === e.id ? 'ring-1 ring-cyan-500 bg-gray-650' : ''">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-white">M{{ e.magnitude.toFixed(1) }} {{ e.location }}</span>
+            <span v-if="store.isLoading && store.selectedEvent?.id === e.id" class="text-cyan-400 animate-pulse">回放中...</span>
+          </div>
+          <div class="text-gray-400 mt-1">深度 {{ e.depth }}km | {{ formatOriginTime(e.originTime) }}</div>
+        </div>
+      </div>
+
       <!-- STA/LTA Parameters -->
       <div class="bg-gray-800 rounded-xl p-3 space-y-2">
         <h3 class="text-cyan-300 font-bold text-sm">STA/LTA 参数</h3>
@@ -29,7 +44,7 @@
           <label class="text-gray-400 text-xs">触发阈值: {{ store.threshold.toFixed(1) }}</label>
           <input type="range" v-model.number="store.threshold" min="1" max="10" step="0.5" class="w-full" />
         </div>
-        <button @click="runPick" class="w-full bg-cyan-600 py-2 rounded text-sm hover:bg-cyan-500">
+        <button @click="runPick" class="w-full bg-cyan-600 py-2 rounded text-sm hover:bg-cyan-500 disabled:opacity-50 disabled:cursor-not-allowed" :disabled="!store.waveform">
           运行自动拾取
         </button>
       </div>
@@ -54,23 +69,33 @@
           :class="store.selectedStation?.id === s.id ? 'ring-1 ring-cyan-500' : ''">
           {{ s.name }} <span class="text-gray-400 text-xs">({{ s.latitude.toFixed(1) }}, {{ s.longitude.toFixed(1) }})</span>
         </div>
-      </div>
-
-      <!-- Events -->
-      <div class="bg-gray-800 rounded-xl p-3">
-        <h3 class="text-cyan-300 font-bold text-sm mb-2">地震事件目录</h3>
-        <div v-for="e in store.events" :key="e.id" class="bg-gray-700 rounded p-2 mb-1 text-xs">
-          M{{ e.magnitude }} {{ e.location }}
-          <div class="text-gray-500">深度 {{ e.depth }}km | {{ e.originTime.slice(0, 16) }}</div>
-        </div>
+        <div v-if="!store.stations.length" class="text-gray-600 text-xs">无相关台站数据</div>
       </div>
     </div>
 
     <!-- Main: Waveform Charts -->
     <div class="flex-1 flex flex-col gap-2 p-4 overflow-y-auto">
+      <!-- Event Info Header -->
+      <div v-if="store.selectedEvent" class="bg-gray-800 rounded-xl p-4 flex items-center gap-6">
+        <div class="flex items-center gap-2">
+          <span class="text-gray-400 text-sm">当前回放:</span>
+          <span class="text-xl font-bold text-cyan-400">M{{ store.selectedEvent.magnitude.toFixed(1) }}</span>
+        </div>
+        <div class="text-gray-300">
+          <span class="font-semibold">{{ store.selectedEvent.location }}</span>
+          <span class="text-gray-500 mx-2">|</span>
+          <span>震源深度 {{ store.selectedEvent.depth }} km</span>
+          <span class="text-gray-500 mx-2">|</span>
+          <span>发震时刻 {{ formatOriginTime(store.selectedEvent.originTime) }}</span>
+        </div>
+      </div>
+
       <WaveformChart v-if="store.waveform" />
-      <div v-else class="flex-1 flex items-center justify-center text-gray-600">
-        请上传数据或加载模拟波形
+      <div v-else class="flex-1 flex flex-col items-center justify-center text-gray-600 gap-3">
+        <svg class="w-16 h-16 text-gray-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z" />
+        </svg>
+        <p>请点击左侧地震事件进行回放，或上传数据、加载模拟波形</p>
       </div>
     </div>
   </div>
@@ -89,5 +114,17 @@ function onUpload(e: Event) {
 
 function runPick() {
   store.picks = store.staLtaPicking()
+}
+
+function onSelectEvent(eventId: string) {
+  store.loadEventById(eventId)
+}
+
+function formatOriginTime(iso: string): string {
+  try {
+    return iso.replace('T', ' ').slice(0, 16)
+  } catch {
+    return iso
+  }
 }
 </script>
